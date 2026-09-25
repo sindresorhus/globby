@@ -1,0 +1,11 @@
+{
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"module": "NodeNext",
+		"noEmit": true,
+		"skipLibCheck": true,
+		"strict": true,
+		"types": ["node"]
+	},
+	"include": ["index.d.ts", "index.test-d.ts"]
+}

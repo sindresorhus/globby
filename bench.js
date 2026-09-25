@@ -1,15 +1,21 @@
 import process from 'node:process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import Benchmark from 'benchmark';
+import {temporaryDirectory} from 'tempy';
 import * as globbyMainBranch from '@globby/main-branch';
 import gs from 'glob-stream';
 import fastGlob from 'fast-glob';
 import {globby, globbySync, globbyStream} from './index.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BENCH_DIR = 'bench';
+// Resolves with the number of items in the stream, so the result of every run can be validated.
+const countStream = stream => new Promise((resolve, reject) => {
+	let count = 0;
+	stream.on('data', () => {
+		count++;
+	}).on('error', reject).on('end', () => {
+		resolve(count);
+	});
+});
 
 const runners = [
 	{
@@ -30,21 +36,15 @@ const runners = [
 	},
 	{
 		name: 'globby stream (working directory)',
-		run: patterns => new Promise(resolve => {
-			globbyStream(patterns).on('data', () => {}).on('end', resolve);
-		}),
+		run: patterns => countStream(globbyStream(patterns)),
 	},
 	{
 		name: 'globby stream (upstream/main)',
-		run: patterns => new Promise(resolve => {
-			globbyMainBranch.globbyStream(patterns).on('data', () => {}).on('end', resolve);
-		}),
+		run: patterns => countStream(globbyMainBranch.globbyStream(patterns)),
 	},
 	{
 		name: 'glob-stream',
-		run: patterns => new Promise(resolve => {
-			gs(patterns).on('data', () => {}).on('end', resolve);
-		}),
+		run: patterns => countStream(gs(patterns)),
 	},
 	{
 		name: 'fast-glob async',
@@ -63,6 +63,7 @@ const benchs = [
 			'a/*',
 			'!a/c*',
 		],
+		expectedCount: 400,
 	},
 	{
 		name: 'negative globs (whole dir)',
@@ -70,6 +71,7 @@ const benchs = [
 			'a/*',
 			'!a/**',
 		],
+		expectedCount: 0,
 	},
 	{
 		name: 'multiple positive globs',
@@ -77,65 +79,72 @@ const benchs = [
 			'a/*',
 			'b/*',
 		],
+		expectedCount: 1000,
 	},
 ];
 
-const before = () => {
-	process.chdir(__dirname);
-	fs.rmdirSync(BENCH_DIR, {recursive: true});
-	fs.mkdirSync(BENCH_DIR);
-	process.chdir(BENCH_DIR);
-
+const createFixtures = directoryPath => {
 	const directories = ['a', 'b']
-		.map(directory => `${directory}/`);
+		.map(directory => path.join(directoryPath, directory));
 
 	for (const directory of directories) {
 		fs.mkdirSync(directory);
 		for (let i = 0; i < 500; i++) {
-			fs.writeFileSync(directory + (i < 100 ? 'c' : 'd') + i, '');
+			fs.writeFileSync(path.join(directory, (i < 100 ? 'c' : 'd') + i), '');
 		}
 	}
 };
 
-const after = () => {
-	process.chdir(__dirname);
-	fs.rmdirSync(BENCH_DIR, {recursive: true});
-};
+// How many times a runner runs per sample.
+const operations = 30;
+const warmup = 3;
+const samples = 20;
 
-const suites = [];
-for (const {name, patterns} of benchs) {
-	const suite = new Benchmark.Suite(name, {
-		onStart() {
-			before();
+/* eslint-disable no-await-in-loop -- Sequential on purpose: each benchmark runs on its own. */
+const measure = async ({name, run}, patterns, expectedCount) => {
+	const throughputs = [];
+	for (let sample = 0; sample < warmup + samples; sample++) {
+		let totalCount = 0;
+		const start = performance.now();
+		for (let index = 0; index < operations; index++) {
+			// Sequential on purpose: each run is timed on its own.
+			const result = await run(patterns);
+			totalCount += typeof result === 'number' ? result : result.length;
+		}
 
-			console.log(`[*] Started Benchmarks "${this.name}"`);
-		},
-		onCycle(event) {
-			console.log(`[+] ${String(event.target)}`);
-		},
-		onComplete() {
-			after();
+		if (totalCount !== expectedCount * operations) {
+			throw new Error(`"${name}" found ${totalCount / operations} files, expected: ${expectedCount}`);
+		}
 
-			console.log(`\nFastest is ${this.filter('fastest').map('name')} \n`);
-		},
-	});
+		if (sample < warmup) {
+			continue;
+		}
 
-	for (const {name, run} of runners) {
-		suite.add(name, run.bind(undefined, patterns));
+		const elapsed = performance.now() - start;
+		throughputs.push(operations * 1000 / elapsed);
 	}
 
-	suites.push(suite);
+	throughputs.sort((left, right) => left - right);
+	const middle = throughputs.length / 2;
+	return Math.round((throughputs[middle - 1] + throughputs[middle]) / 2);
+};
+
+const originalDirectory = process.cwd();
+const fixtureDirectory = temporaryDirectory();
+try {
+	createFixtures(fixtureDirectory);
+	process.chdir(fixtureDirectory);
+	for (const {name, patterns, expectedCount} of benchs) {
+		console.log(name);
+		const results = [];
+		for (const runner of runners) {
+			results.push({name: runner.name, 'Median ops/s': await measure(runner, patterns, expectedCount)});
+		}
+
+		console.table(results);
+	}
+} finally {
+	process.chdir(originalDirectory);
+	fs.rmSync(fixtureDirectory, {recursive: true, force: true});
 }
-
-let index = 0;
-const run = suite => {
-	suite.on('complete', () => {
-		const next = suites[++index];
-		if (next) {
-			run(next);
-		}
-	});
-	suite.run({async: true});
-};
-
-run(suites[0]);
+/* eslint-enable no-await-in-loop */
