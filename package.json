@@ -1,6 +1,6 @@
 {
 	"name": "globby",
-	"version": "16.2.4",
+	"version": "17.0.0",
 	"description": "User-friendly glob matching",
 	"license": "MIT",
 	"repository": "sindresorhus/globby",
@@ -78,18 +78,33 @@
 	},
 	"xo": [
 		{
-			"ignores": ["fixtures"]
+			"ignores": [
+				"fixtures"
+			]
 		},
 		{
 			"rules": {
-				"require-unicode-regexp": ["error", {}],
-				"unicorn/consistent-boolean-name": ["error", {
-					"ignore": ["isGitIgnored", "isGitIgnoredSync", "isIgnoredByIgnoreFiles", "isIgnoredByIgnoreFilesSync"]
-				}]
+				"require-unicode-regexp": [
+					"error",
+					{}
+				],
+				"unicorn/consistent-boolean-name": [
+					"error",
+					{
+						"ignore": [
+							"isGitIgnored",
+							"isGitIgnoredSync",
+							"isIgnoredByIgnoreFiles",
+							"isIgnoredByIgnoreFilesSync"
+						]
+					}
+				]
 			}
 		},
 		{
-			"files": ["tests/*.js"],
+			"files": [
+				"tests/*.js"
+			],
 			"rules": {
 				"node-test/no-conditional-assertion": "off",
 				"node-test/no-skip-test": "off",
@@ -100,9 +115,18 @@
 			}
 		},
 		{
-			"files": ["package.json"],
+			"files": [
+				"package.json"
+			],
 			"rules": {
-				"package-json/dependency-version-range": ["error", {"exceptions": ["ignore"]}]
+				"package-json/dependency-version-range": [
+					"error",
+					{
+						"exceptions": [
+							"ignore"
+						]
+					}
+				]
 			}
 		}
 	]
